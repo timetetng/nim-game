@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NIM - 在线对战</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        :root {
+            --bg-color: #1a1a2e;
+            --panel-color: #16213e;
+            --accent-color: #0f3460;
+            --highlight: #e94560;
+            --text-color: #e0e0e0;
+            --mine-chat: #0f3460;
+            --other-chat: #2a2a40;
+            --sys-chat: rgba(255,255,255,0.1);
+        }
+
+        body {
+            margin: 0; font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: var(--bg-color); color: var(--text-color);
+            display: flex; justify-content: center; align-items: center; min-height: 100vh;
+        }
+
+        .container {
+            width: 1000px; height: 720px;
+            background: var(--panel-color);
+            border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            display: flex; overflow: hidden;
+        }
+
+        /* --- 大厅 --- */
+        .lobby { width: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        .title { font-size: 3.5rem; margin-bottom: 30px; color: var(--highlight); font-weight: 800; letter-spacing: 2px; }
+        .form-group { display: flex; flex-direction: column; gap: 15px; background: rgba(0,0,0,0.2); padding: 30px; border-radius: 12px; }
+        
+        .form-group input { padding: 12px; border-radius: 8px; border: none; outline: none; background: #2a2a40; color: white; font-size: 16px; text-align: center; width: 250px; }
+        
+        .btn { padding: 12px 24px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.2s; color: white; font-size: 16px; }
+        .btn-primary { background: var(--highlight); }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 4px 15px rgba(233, 69, 96, 0.4); }
+        .btn-secondary { background: var(--accent-color); }
+        .btn-danger { background: #dc3545; font-size: 12px; padding: 6px 12px; position: relative; z-index: 10; }
+        .btn-copy { background: #2a2a40; font-size: 12px; padding: 4px 8px; margin-left: 10px; border: 1px solid #444; }
+
+        /* 模式选择样式 */
+        .mode-select {
+            display: flex; gap: 15px; justify-content: center; color: #ccc; font-size: 14px;
+            background: rgba(0,0,0,0.2); padding: 10px; border-radius: 8px;
+        }
+        .mode-select label { cursor: pointer; display: flex; align-items: center; gap: 6px; transition: color 0.2s; }
+        .mode-select label:hover { color: white; }
+        .mode-select input[type="radio"] { width: auto; margin: 0; cursor: pointer; accent-color: var(--highlight); }
+
+        /* --- 游戏区 --- */
+        .game-area { flex: 2; padding: 25px; display: flex; flex-direction: column; border-right: 1px solid rgba(255,255,255,0.05); }
+        
+        .chat-area { 
+            flex: 1; 
+            display: flex; 
+            flex-direction: column; 
+            background: rgba(0,0,0,0.15); 
+            min-width: 320px; 
+            height: 100%;
+        }
+
+        .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; }
+        .room-info { font-size: 14px; color: #888; }
+        .role-badge { 
+            display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 12px; margin-left: 5px; 
+            background: #555; color: white;
+        }
+        .role-p1 { background: #4db8ff; }
+        .role-p2 { background: #ff884d; }
+        .role-spec { background: #999; }
+
+        .score-board {
+            background: rgba(0,0,0,0.3); padding: 10px 20px; border-radius: 12px;
+            display: flex; flex-direction: column; align-items: center; gap: 5px;
+        }
+        .score-row { font-size: 1.4rem; font-weight: bold; display: flex; gap: 15px; align-items: center; }
+        .p1-name { color: #4db8ff; }
+        .p2-name { color: #ff884d; }
+        .turn-indicator { font-size: 12px; color: #aaa; }
+
+        .status-bar {
+            text-align: center; padding: 12px; border-radius: 8px; margin-bottom: 5px; 
+            font-weight: bold; font-size: 1.1rem; transition: all 0.3s;
+        }
+        .limit-info {
+            text-align: center; margin-bottom: 15px; font-size: 13px; color: var(--highlight); min-height: 20px;
+        }
+
+        .status-wait { background: #d4a72c; color: #1a1a2e; }
+        .status-active { background: #28a745; color: white; box-shadow: 0 0 15px rgba(40, 167, 69, 0.3); }
+        .status-idle { background: #333; color: #aaa; border: 1px solid #555; }
+        .status-spectator { background: #6f42c1; color: white; border: 1px dashed #aaa; }
+
+        .board { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+        .heap-row { 
+            display: flex; align-items: flex-start; margin-bottom: 15px; padding: 15px; 
+            background: rgba(255,255,255,0.03); border-radius: 12px; 
+        }
+        .heap-row.active-row { background: rgba(255,255,255,0.08); border: 1px dashed rgba(255,255,255,0.3); }
+        .heap-label { width: 60px; font-weight: bold; color: #666; margin-top: 10px; flex-shrink: 0; }
+        
+        .dice-container { display: flex; flex-wrap: wrap; gap: 12px; flex: 1; }
+        .dice {
+            width: 44px; height: 44px; background: #e0e0e0; color: #333; 
+            border-radius: 8px; display: flex; justify-content: center; align-items: center;
+            font-size: 24px; cursor: pointer; box-shadow: 0 4px 0 #999; transition: all 0.1s;
+            user-select: none; -webkit-user-select: none;
+        }
+        .dice:active { transform: translateY(4px); box-shadow: none; }
+        .dice.selected { background: var(--highlight); color: white; box-shadow: 0 4px 0 #a02035; border: 2px solid white; transform: translateY(-2px); }
+        .dice.disabled { opacity: 0.3; cursor: default; transform: none; box-shadow: none; background: #555; }
+
+        .action-bar { height: 60px; display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+
+        /* 聊天区样式 */
+        .chat-header { 
+            padding: 15px; background: rgba(0,0,0,0.1); font-weight: bold; border-bottom: 1px solid rgba(255,255,255,0.05); 
+            flex-shrink: 0; 
+        }
+        .chat-messages { 
+            flex-grow: 1; 
+            padding: 15px; 
+            overflow-y: auto; 
+            display: flex; flex-direction: column; gap: 10px; 
+            height: 0; 
+        }
+        .chat-footer {
+            flex-shrink: 0; 
+            background: rgba(0,0,0,0.1); 
+            display: flex; flex-direction: column;
+        }
+        
+        .chat-input-area { 
+            padding: 10px 15px; 
+            display: flex; 
+            gap: 8px; 
+        }
+        .chat-input-area input {
+            padding: 12px; border-radius: 8px; border: none; outline: none; background: #2a2a40; color: white; font-size: 16px;
+            width: auto !important;
+            flex: 1; 
+            min-width: 0;
+        }
+        .chat-input-area button {
+            flex-shrink: 0; 
+            white-space: nowrap;
+        }
+        
+        .msg { max-width: 90%; padding: 8px 12px; border-radius: 8px; font-size: 13px; line-height: 1.4; word-wrap: break-word; }
+        .msg-sys { align-self: center; background: var(--sys-chat); font-size: 12px; color: #aaa; border-radius: 20px; text-align: center; }
+        .msg-mine { align-self: flex-end; background: var(--mine-chat); color: white; border-bottom-right-radius: 2px; }
+        .msg-other { align-self: flex-start; background: var(--other-chat); color: white; border-bottom-left-radius: 2px; }
+        .sender-name { font-size: 11px; margin-bottom: 2px; opacity: 0.7; font-weight: bold; }
+        
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <div id="app" class="container">
+        <div v-if="!joined" class="lobby">
+            <div class="title">NIM GAME</div>
+            <div class="form-group">
+                <input v-model="nickname" placeholder="给自己起个名字 (必填)" maxlength="8">
+                
+                <div class="mode-select">
+                    <label>
+                        <input type="radio" value="normal" v-model="createMode"> 
+                        🟢 普通模式
+                    </label>
+                    <label>
+                        <input type="radio" value="overheat" v-model="createMode"> 
+                        🔥 过热模式
+                    </label>
+                </div>
+
+                <div style="display: flex; gap: 10px; margin-top: 5px;">
+                    <input v-model="inputRoomId" placeholder="房间号 (加入时填)" style="width: 140px;">
+                    <button @click="joinRoom" class="btn btn-secondary">加入 / 观战</button>
+                </div>
+                <button @click="createRoom" class="btn btn-primary" style="width: 100%;">⚔️ 创建新房间</button>
+            </div>
+        </div>
+
+        <div v-else style="display: flex; width: 100%;">
+            <div class="game-area">
+                <div class="header">
+                    <div class="room-info">
+                        <div>
+                            房间: <strong>{{ roomId }}</strong>
+                            <button class="btn btn-copy" @click="copyInviteLink">复制邀请链接</button>
+                        </div>
+                        <div style="margin-top: 5px;">
+                            我是: <strong>{{ nickname }}</strong>
+                            <span class="role-badge" :class="myRoleClass">{{ myRoleText }}</span>
+                        </div>
+                        <div v-if="gameState" style="margin-top: 5px; font-size: 12px; color: #aaa;">
+                            模式: 
+                            <span :style="{color: gameState.mode === 'overheat' ? '#e94560' : '#4db8ff', fontWeight: 'bold'}">
+                                {{ gameState.mode === 'overheat' ? '🔥 过热机制' : '🟢 普通 (上限3)' }}
+                            </span>
+                        </div>
+                    </div>
+                    
+                    <div class="score-board" v-if="gameState">
+                        <div class="score-row">
+                            <span class="p1-name">{{ getPlayerName(1) }}</span>
+                            <span style="color:#666; font-size:1rem;">{{ gameState.scores[1] }} : {{ gameState.scores[2] }}</span>
+                            <span class="p2-name">{{ getPlayerName(2) }}</span>
+                        </div>
+                        <div class="turn-indicator">
+                            (当前回合: {{ getPlayerName(gameState.turn) }})
+                        </div>
+                    </div>
+
+                    <button v-if="myPlayerId === 1" 
+                            @click="disbandRoom" 
+                            class="btn btn-danger"
+                            :disabled="disbanding">
+                        {{ disbanding ? '解散中...' : '解散房间' }}
+                    </button>
+                    <div v-else style="width: 60px;"></div> 
+                </div>
+
+                <div class="status-bar" :class="statusClass">{{ statusText }}</div>
+                
+                <div class="limit-info">
+                    <span v-if="canOperate">
+                        本轮至多拿取: <strong>{{ gameState.currentMaxTake || 3 }}</strong> 个
+                        <span v-if="gameState.mode === 'overheat' && (gameState.currentMaxTake || 3) < 3">(冷却中)</span>
+                    </span>
+                </div>
+
+                <div class="board" v-if="gameState">
+                    <div v-for="(count, idx) in gameState.heaps" :key="idx" 
+                         class="heap-row" :class="{ 'active-row': selectedHeap === idx }">
+                        <div class="heap-label">堆 {{ idx + 1 }}</div>
+                        <div class="dice-container">
+                            <div v-for="n in count" :key="n" 
+                                 class="dice"
+                                 :class="{ selected: isSelected(idx, n), disabled: !canOperate }"
+                                 @click="selectDice(idx, n)">•</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="action-bar">
+                    <div style="font-size: 14px; color: #888;">
+                        <span v-if="selectedCount > 0">已选: 第 {{ selectedHeap + 1 }} 堆 / {{ selectedCount }} 个</span>
+                    </div>
+                    <button v-if="canOperate && gameState.status === 'playing'" @click="confirmMove" class="btn btn-primary" :disabled="selectedCount === 0">确认拿取</button>
+                    <button v-if="gameState.status === 'finished' && !isSpectator" @click="restartGame" class="btn btn-primary" style="width: 100%;">🔄 再来一局</button>
+                    <div v-if="isSpectator && gameState.status === 'playing'" style="color: #666; font-style: italic;">正在静静围观高手过招...</div>
+                    <div v-if="isSpectator && gameState.status === 'finished'" style="color: #e94560;">比赛结束！等待房主重开...</div>
+                </div>
+            </div>
+
+            <div class="chat-area">
+                <div class="chat-header">💬 聊天频道</div>
+                <div class="chat-messages" ref="msgContainer">
+                    <div v-for="(msg, i) in chatHistory" :key="i" class="msg" :class="getMsgClass(msg)">
+                        <div v-if="!msg.isSystem" class="sender-name">{{ msg.senderName }}</div>
+                        {{ msg.content }}
+                    </div>
+                </div>
+                <div class="chat-footer">
+                    <div style="padding: 10px; display: flex; gap: 8px; justify-content: center; border-bottom: 1px solid rgba(255,255,255,0.05);">
+                        <span style="cursor: pointer; font-size: 18px;" @click="sendEmoji('🤔')">🤔</span>
+                        <span style="cursor: pointer; font-size: 18px;" @click="sendEmoji('😂')">😂</span>
+                        <span style="cursor: pointer; font-size: 18px;" @click="sendEmoji('😎')">😎</span>
+                        <span style="cursor: pointer; font-size: 18px;" @click="sendEmoji('😱')">😱</span>
+                        <span style="cursor: pointer; font-size: 18px;" @click="sendEmoji('👻')">👻</span>
+                    </div>
+                    <div class="chat-input-area">
+                        <input v-model="chatInput" @keyup.enter="sendChat" placeholder="说点什么...">
+                        <button @click="sendChat" class="btn btn-secondary">📤</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, nextTick, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                const ws = ref(null);
+                const joined = ref(false);
+                const nickname = ref(localStorage.getItem('nim_nickname') || "");
+                const roomId = ref("");
+                const inputRoomId = ref("");
+                const createMode = ref("normal");
+                const myPlayerId = ref(0); 
+                const gameState = ref(null);
+                const selectedHeap = ref(-1);
+                const selectedCount = ref(0);
+                const chatInput = ref("");
+                const chatHistory = ref([]);
+                const msgContainer = ref(null);
+                const disbanding = ref(false);
+
+                // 核心：检查 URL 参数
+                onMounted(() => {
+                    const params = new URLSearchParams(window.location.search);
+                    const roomParam = params.get('room');
+                    if (roomParam) {
+                        inputRoomId.value = roomParam;
+                        // 如果有名字，尝试自动加入
+                        if (nickname.value) {
+                            joinRoom();
+                        }
+                    }
+                });
+
+                const isSpectator = computed(() => myPlayerId.value === 0);
+                const isMyTurn = computed(() => gameState.value && gameState.value.turn === myPlayerId.value);
+                const canOperate = computed(() => !isSpectator.value && isMyTurn.value && gameState.value?.status === 'playing');
+
+                const myRoleText = computed(() => {
+                    if (myPlayerId.value === 1) return "房主 (P1)";
+                    if (myPlayerId.value === 2) return "挑战者 (P2)";
+                    return "吃瓜群众";
+                });
+                const myRoleClass = computed(() => {
+                    if (myPlayerId.value === 1) return 'role-p1';
+                    if (myPlayerId.value === 2) return 'role-p2';
+                    return 'role-spec';
+                });
+                const statusText = computed(() => {
+                    if (!gameState.value) return "";
+                    if (gameState.value.status === 'waiting') return "⏳ 等待玩家加入...";
+                    if (gameState.value.status === 'finished') {
+                        const winnerName = getPlayerName(gameState.value.winner);
+                        return `🏆 胜负已分！${winnerName} 获胜！`;
+                    }
+                    if (isSpectator.value) return `👀 观战中: 轮到 ${getPlayerName(gameState.value.turn)}`;
+                    return isMyTurn.value ? "🟢 轮到你了" : `🔴 等待 ${getPlayerName(gameState.value.turn)} 行动`;
+                });
+                const statusClass = computed(() => {
+                    if (!gameState.value) return "";
+                    if (isSpectator.value) return gameState.value.status === 'playing' ? 'status-spectator' : 'status-idle';
+                    if (gameState.value.status === 'waiting') return 'status-wait';
+                    if (gameState.value.status === 'finished') return 'status-wait';
+                    return isMyTurn.value ? 'status-active' : 'status-idle';
+                });
+
+                const getPlayerName = (id) => {
+                    if (!gameState.value || !gameState.value.playerNames) return `P${id}`;
+                    return gameState.value.playerNames[id] || `P${id}`;
+                };
+
+                const connect = (payload, type) => {
+                    // 保存名字
+                    localStorage.setItem('nim_nickname', nickname.value);
+
+                    const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
+                    const wsUrl = `${protocol}://${location.host}/ws`;
+                    ws.value = new WebSocket(wsUrl);
+                    ws.value.onopen = () => ws.value.send(JSON.stringify({ type, payload }));
+                    ws.value.onmessage = (event) => handleMessage(JSON.parse(event.data));
+                    ws.value.onclose = () => console.log("Disconnected");
+                };
+
+                const handleMessage = (msg) => {
+                    switch(msg.type) {
+                        case 'joined_success':
+                            roomId.value = msg.payload.roomId;
+                            myPlayerId.value = msg.payload.playerId;
+                            joined.value = true;
+                            // 更新 URL
+                            const newUrl = `${window.location.pathname}?room=${roomId.value}`;
+                            window.history.pushState({ path: newUrl }, '', newUrl);
+                            break;
+                        case 'update':
+                            gameState.value = msg.payload;
+                            if (gameState.value.status === 'playing') { 
+                                selectedHeap.value = -1; 
+                                selectedCount.value = 0; 
+                            }
+                            break;
+                        case 'chat':
+                            msg.payload.isSelf = (msg.payload.senderName === nickname.value);
+                            chatHistory.value.push(msg.payload);
+                            nextTick(() => { if(msgContainer.value) msgContainer.value.scrollTop = msgContainer.value.scrollHeight; });
+                            break;
+                        case 'room_closed':
+                            alert("房间已解散！");
+                            // 房主解散时清除 URL
+                            window.history.pushState({}, '', window.location.pathname);
+                            location.reload();
+                            break;
+                        case 'error':
+                            alert(msg.payload);
+                            // 错误时清除 URL
+                            window.history.pushState({}, '', window.location.pathname);
+                            location.reload();
+                            break;
+                    }
+                };
+
+                const createRoom = () => {
+                    if (!nickname.value) return alert("请先输入昵称");
+                    connect({ nickname: nickname.value, mode: createMode.value }, 'create');
+                };
+                const joinRoom = () => {
+                    if (!nickname.value) return alert("请先输入昵称");
+                    if (!inputRoomId.value) return alert("请输入房间号");
+                    connect({ roomId: inputRoomId.value, nickname: nickname.value }, 'join');
+                };
+                const disbandRoom = () => {
+                    disbanding.value = true;
+                    if (!ws.value || ws.value.readyState !== WebSocket.OPEN) return;
+                    ws.value.send(JSON.stringify({ type: 'disband' }));
+                };
+
+                const copyInviteLink = () => {
+                    const url = window.location.href;
+                    navigator.clipboard.writeText(url).then(() => {
+                        alert("邀请链接已复制！\n发送给朋友即可邀请对战或观战。");
+                    });
+                };
+
+                const selectDice = (heapIdx, n) => {
+                    if (!canOperate.value) return;
+                    const limit = gameState.value.currentMaxTake || 3;
+
+                    if (selectedHeap.value !== heapIdx) {
+                        selectedHeap.value = heapIdx;
+                        selectedCount.value = 1;
+                    } else {
+                        const maxHeap = gameState.value.heaps[heapIdx];
+                        const realLimit = Math.min(maxHeap, limit);
+                        let nextCount = selectedCount.value + 1;
+                        if (nextCount > realLimit) nextCount = 1;
+                        selectedCount.value = nextCount;
+                    }
+                };
+
+                const isSelected = (heapIdx, n) => selectedHeap.value === heapIdx && n <= selectedCount.value;
+                const confirmMove = () => {
+                    if (selectedCount.value < 1) return;
+                    ws.value.send(JSON.stringify({ type: 'move', payload: { heapIdx: selectedHeap.value + 1, count: selectedCount.value } }));
+                };
+                const restartGame = () => ws.value.send(JSON.stringify({ type: 'restart' }));
+                const sendChat = () => {
+                    if (!chatInput.value.trim()) return;
+                    ws.value.send(JSON.stringify({ type: 'chat', payload: chatInput.value }));
+                    chatInput.value = "";
+                };
+                const sendEmoji = (e) => ws.value.send(JSON.stringify({ type: 'chat', payload: e }));
+                const getMsgClass = (msg) => {
+                    if (msg.isSystem) return 'msg-sys';
+                    return msg.isSelf ? 'msg-mine' : 'msg-other';
+                };
+
+                return {
+                    joined, nickname, roomId, inputRoomId, gameState, myPlayerId, createMode,
+                    statusText, statusClass, isSpectator, canOperate, myRoleText, myRoleClass,
+                    selectedHeap, selectedCount, chatInput, chatHistory, msgContainer,
+                    createRoom, joinRoom, disbandRoom, selectDice, isSelected, confirmMove, restartGame,
+                    sendChat, sendEmoji, getMsgClass, getPlayerName, disbanding, copyInviteLink
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
